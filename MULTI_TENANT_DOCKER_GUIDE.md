@@ -178,31 +178,6 @@ When a global user (existing user with `tenant_id = NULL`) logs in with an `X-Te
 
 This ensures seamless migration without requiring users to re-register.
 
-Adoption is skipped when `keep_users_global: true`: the user found via the global fallback stays
-global (`tenant_id = NULL`) and logs in to every tenant they belong to with the same identity. Users
-adopted before the option was turned on stay adopted (un-adopting them is a separate data
-migration). Fresh registrations and their credentials are also global; the request tenant
-still scopes the flow and session proof.
-
-> **Do not enable `keep_users_global` on a running deployment without its rollout.** Two things
-> must come first:
-> 1. **Sessions must carry the flow tenant.** A kept-global user has no `tenant_id`, so their
->    session JWT names the flow's tenant instead: the `X-Tenant-ID` the flow ran under, or, for a
->    pre-authenticated flow, the tenant its service token names. A relying party that checks the
->    claim (ClinicOS does) refuses sessions without one. Every Hanko pod must run a version with
->    migration `20261101235835_add_trusted_devices_tenant_id` before the flag is turned on
->    (ClinicOS: archon#1085 task 17).
-> 2. **Users must be un-adopted, one way.** Already-adopted users stay bound until they are
->    un-adopted (`tenant_id = NULL` on the user and related rows). That data step can't be undone
->    by turning the flag off again, and it can collide with the global unique email index. Run it
->    from a reviewed runbook, after a verified database snapshot, with before/after counts
->    (ClinicOS: archon#1085 task 34, [`deploy/runbooks/keep-users-global.md`](deploy/runbooks/keep-users-global.md)).
->    Run it right after the flag is on and every pod has restarted with it, never before: with the flag off, the next login adopts the
->    user again. It leaves `trusted_devices.tenant_id` untouched: each trust
->    row keeps the clinic that trusted it, and setting it to `NULL` would turn every clinic's trust
->    into tenantless trust. It deletes the un-adopted users' trust rows that have no tenant instead
->    of creating new ones. With the flag on, a flow without a tenant never skips the second factor.
-
 **Device trust is per tenant.** A trusted browser (`trusted_devices`) records the tenant whose
 flow trusted it and skips the second factor only in that tenant's flows. A flow's tenant is fixed
 when the credential step completes (or, for a pre-authenticated flow, when its service token is
@@ -212,9 +187,8 @@ without a tenant answer only flows without one; the migration gives existing row
 users their user's tenant. The migration is additive, so pods of the previous image keep working
 during the rollout and after an image rollback.
 
-Per-tenant trust is not behind `keep_users_global`: it applies on every deployment running this
-version, with the flag off too. With the flag off it changes four things, none of them a weaker
-check:
+Per-tenant trust applies on every deployment running this version. It changes four things, none of
+them a weaker check:
 
 1. A global user's trust rows have no tenant, so they stop answering flows sent with
    `X-Tenant-ID`. Each browser such a user trusted asks for the code once more, then is trusted
@@ -233,8 +207,7 @@ check:
 
 It ships in two steps. This version keeps the `(device_token, user_id)` unique index, so one browser
 holds one trust row per user and trust follows the clinic that trusted it last; while every user
-belongs to one tenant, nothing is lost. Before `keep_users_global` is turned on, and only once no pod
-of an older image is left, the index is dropped by migration
+belongs to one tenant, nothing is lost. Once no pod of an older image is left, the index is dropped by migration
 `20261106065051_drop_trusted_devices_token_user_idx` (ClinicOS: archon#1085 task 34), never by hand, so fresh databases and tests keep the clusters'
 schema. Its up gives tenant-bound users' leftover tenantless rows their tenant (the backfill above,
 which cannot collide while the pair index stands; it needs no size gate or drain, since it
@@ -296,7 +269,6 @@ it, so check these two migrations' preconditions before rolling out the image:
 | `tenant_header` | `X-Tenant-ID` | HTTP header name for tenant ID |
 | `allow_global_users` | `true` | Allow users without tenant (backward compatible) |
 | `auto_provision` | `true` | Auto-create tenant if ID doesn't exist |
-| `keep_users_global` | `false` | Keep global users global on login instead of adopting them into the login tenant; requires `allow_global_users: true` (env: `MULTI_TENANT_KEEP_USERS_GLOBAL`) |
 
 ### Example Configurations
 

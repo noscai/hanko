@@ -266,18 +266,17 @@ func TestPreAuthenticatedContinue_Execute_AdoptsGlobalUser(t *testing.T) {
 // device trust was matched as a legacy row and its session named no clinic. The flow must run
 // under the tenant the service token names, and a header sent on a later request of the same flow
 // must not move it.
-func TestPreAuthenticatedContinue_Execute_PinsKeptGlobalUserFlowToServiceTokenTenant(t *testing.T) {
+func TestPreAuthenticatedContinue_Execute_PinsGlobalUserFlowToServiceTokenTenant(t *testing.T) {
 	deps, users := preAuthDeps(&models.User{ID: userID, TenantID: nil})
 	deps.TenantID = nil
-	deps.Cfg.MultiTenant.KeepUsersGlobal = true
 	token := mintToken(t, testSecret, testIssuer, userID.String(), tenantB.String(), time.Hour)
 	ctx := newPreAuthCtx(token, deps)
 
 	err := PreAuthenticatedContinue{}.Execute(ctx)
 
 	require.NoError(t, err)
-	require.True(t, ctx.continued, "a kept-global user with a valid service token must continue")
-	assert.Zero(t, users.adoptCalls, "a kept-global user must not be adopted")
+	require.True(t, ctx.continued, "a global user with a valid service token must continue")
+	assert.Equal(t, 1, users.adoptCalls, "a global user is adopted into the service token's tenant")
 	assert.Equal(t, &tenantB, shared.FlowTenantID(ctx.Stash(), deps.TenantID),
 		"the flow must run under the service token's tenant")
 	assert.Equal(t, &tenantB, shared.FlowTenantID(ctx.Stash(), &tenantA),
@@ -286,9 +285,8 @@ func TestPreAuthenticatedContinue_Execute_PinsKeptGlobalUserFlowToServiceTokenTe
 
 // The pin never widens the boundary (archon#1668): a service token for tenant B sent under tenant
 // A's header is still refused, and nothing is pinned for the refused flow.
-func TestPreAuthenticatedContinue_Execute_KeptGlobalUserRefusedUnderAnotherTenantsHeader(t *testing.T) {
+func TestPreAuthenticatedContinue_Execute_GlobalUserRefusedUnderAnotherTenantsHeader(t *testing.T) {
 	deps, _ := preAuthDeps(&models.User{ID: userID, TenantID: nil})
-	deps.Cfg.MultiTenant.KeepUsersGlobal = true
 	token := mintToken(t, testSecret, testIssuer, userID.String(), tenantB.String(), time.Hour)
 	ctx := newPreAuthCtx(token, deps)
 

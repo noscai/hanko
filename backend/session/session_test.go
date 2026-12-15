@@ -242,10 +242,8 @@ func TestGenerator_DeleteCookie(t *testing.T) {
 	assert.Equal(t, "hanko", cookie.Name)
 }
 
-// archon#1085 6.2 #15. A user kept global (multi_tenant.keep_users_global) has no tenant_id of
-// their own, so before this change their session named no tenant at all and clinic-os could not
-// tell which clinic's flow -- and which clinic's device trust -- produced it. The session must name
-// the flow's tenant for them, while an adopted user keeps the tenant their row already carries.
+// A global user (under allow_global_users) has no tenant_id of their own, so WithFlowTenant names
+// the flow's tenant in their session, while an adopted user keeps the tenant their row carries.
 func TestGenerateJWT_GlobalUserSessionNamesFlowTenant(t *testing.T) {
 	flowTenant := "bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb"
 	userTenant := "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa"

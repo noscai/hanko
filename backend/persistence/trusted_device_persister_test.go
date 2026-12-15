@@ -126,9 +126,8 @@ func TestUpsertTrustedDevice_ReTrustUnderTheSameTenantRefreshesTheRow(t *testing
 	}
 }
 
-// While trusted_devices_token_user_idx stands, one browser holds one trust row per user. Before
-// keep_users_global is on (archon#1085 task 34) a user belongs to one tenant, so this is reached
-// only between a flow with that tenant and one without; trust follows the flow that trusted last.
+// While trusted_devices_token_user_idx stands, one browser holds one trust row per user, so this is
+// reached between a flow with that tenant and one without; trust follows the flow that trusted last.
 func TestUpsertTrustedDevice_WhileThePairIndexStandsTrustFollowsTheLatestTenant(t *testing.T) {
 	cases := []struct {
 		name   string

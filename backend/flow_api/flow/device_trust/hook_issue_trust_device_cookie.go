@@ -44,10 +44,6 @@ type IssueTrustDeviceCookie struct {
 // keep the per-user growth alive indefinitely.
 func (h IssueTrustDeviceCookie) Execute(c flowpilot.HookExecutionContext) error {
 	deps := h.GetDeps(c)
-	if deps.Cfg.MultiTenant.KeepUsersGlobal && shared.FlowTenantID(c.Stash(), deps.TenantID) == nil {
-		return nil
-	}
-
 	if deps.Cfg.MFA.DeviceTrustPolicy == "never" ||
 		(deps.Cfg.MFA.DeviceTrustPolicy == "prompt" && !c.Stash().Get(shared.StashPathDeviceTrustGranted).Bool()) {
 		return nil

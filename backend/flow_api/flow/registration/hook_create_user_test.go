@@ -42,39 +42,22 @@ type registrationStore struct {
 func (p registrationStore) GetUserPersisterWithConnection(*pop.Connection) persistence.UserPersister {
 	return p.users
 }
-func TestFreshRegistrationGlobalIdentity(t *testing.T) {
+func TestFreshRegistrationTenantScopedIdentity(t *testing.T) {
 	tenant := uuid.FromStringOrNil("aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa")
-	for _, keep := range []bool{false, true} {
-		name := "legacy"
-		if keep {
-			name = "global"
-		}
-		t.Run(name, func(t *testing.T) {
-			users := &registrationUsers{}
-			deps := &shared.Dependencies{TenantID: &tenant, Persister: &registrationStore{users: users, tenants: map[string]*uuid.UUID{}}, AuditLogger: registrationAudit{}}
-			deps.Cfg.MultiTenant.Enabled = true
-			deps.Cfg.MultiTenant.AllowGlobalUsers = true
-			deps.Cfg.MultiTenant.KeepUsersGlobal = keep
-			ctx := &registrationContext{HookExecutionContext: flowpilot.NewMockHookExecutionContext(), deps: deps}
-			hook := CreateUser{}
-			err := hook.createUser(ctx, tenant, "fresh@test.nosc.ai", true, "fresh", []gjson.Result{gjson.Parse(`{"id":"credential"}`)}, "hash", "secret")
-			require.NoError(t, err)
-			for kind, scope := range deps.Persister.(*registrationStore).tenants {
-				if keep {
-					require.Nil(t, scope, kind)
-				} else {
-					require.Equal(t, &tenant, scope, kind)
-				}
-			}
-			require.Len(t, deps.Persister.(*registrationStore).tenants, 5)
-			if keep {
-				require.Nil(t, users.created.TenantID)
-			} else {
-				require.Equal(t, &tenant, users.created.TenantID)
-			}
-			require.Equal(t, &tenant, deps.TenantID)
-		})
+	users := &registrationUsers{}
+	deps := &shared.Dependencies{TenantID: &tenant, Persister: &registrationStore{users: users, tenants: map[string]*uuid.UUID{}}, AuditLogger: registrationAudit{}}
+	deps.Cfg.MultiTenant.Enabled = true
+	deps.Cfg.MultiTenant.AllowGlobalUsers = true
+	ctx := &registrationContext{HookExecutionContext: flowpilot.NewMockHookExecutionContext(), deps: deps}
+	hook := CreateUser{}
+	err := hook.createUser(ctx, tenant, "fresh@test.nosc.ai", true, "fresh", []gjson.Result{gjson.Parse(`{"id":"credential"}`)}, "hash", "secret")
+	require.NoError(t, err)
+	for kind, scope := range deps.Persister.(*registrationStore).tenants {
+		require.Equal(t, &tenant, scope, kind)
 	}
+	require.Len(t, deps.Persister.(*registrationStore).tenants, 5)
+	require.Equal(t, &tenant, users.created.TenantID)
+	require.Equal(t, &tenant, deps.TenantID)
 }
 
 func (p *registrationUsers) Get(uuid.UUID) (*models.User, error) { return &p.created, nil }

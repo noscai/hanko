@@ -112,7 +112,7 @@ func (a ContinueWithLoginIdentifier) Execute(c flowpilot.ExecutionContext) error
 		if emailModel != nil && emailModel.UserID != nil {
 			// If this is a global user and we have a tenant, adopt them (unless the
 			// deployment keeps users global for cross-tenant org switching).
-			if shouldAdoptUserToTenant(isGlobalFallback, deps.TenantID, deps.Cfg.MultiTenant.KeepUsersGlobal) {
+			if shouldAdoptUserToTenant(isGlobalFallback, deps.TenantID) {
 				err = deps.Persister.GetUserPersisterWithConnection(deps.Tx).AdoptUserToTenant(*emailModel.UserID, *deps.TenantID)
 				if err != nil {
 					return fmt.Errorf("failed to adopt user to tenant: %w", err)
@@ -171,7 +171,7 @@ func (a ContinueWithLoginIdentifier) Execute(c flowpilot.ExecutionContext) error
 		if usernameModel != nil {
 			// If this is a global user and we have a tenant, adopt them (unless the
 			// deployment keeps users global for cross-tenant org switching).
-			if shouldAdoptUserToTenant(isGlobalFallback, deps.TenantID, deps.Cfg.MultiTenant.KeepUsersGlobal) {
+			if shouldAdoptUserToTenant(isGlobalFallback, deps.TenantID) {
 				err = deps.Persister.GetUserPersisterWithConnection(deps.Tx).AdoptUserToTenant(usernameModel.UserId, *deps.TenantID)
 				if err != nil {
 					return fmt.Errorf("failed to adopt user to tenant: %w", err)

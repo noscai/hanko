@@ -91,11 +91,10 @@ func (a RegisterLoginIdentifier) Execute(c flowpilot.ExecutionContext) error {
 			return err
 		}
 		if usernameModel != nil {
-			// If it's a global user and we have a tenant, they log in instead (and are adopted there
-			// unless keep_users_global). For registration we treat this as "already exists" to
-			// redirect to the login flow.
+			// If it's a global user and we have a tenant, they log in instead (and are adopted there).
+			// For registration we treat this as "already exists" to redirect to the login flow.
 			if isGlobalFallback && deps.TenantID != nil {
-				// Global user exists - they should use the login flow (adopted unless keep_users_global)
+				// Global user exists - they should use the login flow (where they are adopted)
 				c.Input().SetError("username", shared.ErrorUsernameAlreadyExists)
 				return c.Error(flowpilot.ErrorFormDataInvalid)
 			}
