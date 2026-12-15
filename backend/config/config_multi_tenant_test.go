@@ -3,88 +3,36 @@ package config
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
+	"reflect"
 	"testing"
 
-	"github.com/invopop/jsonschema"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/xeipuuv/gojsonschema"
 )
 
-// keep_users_global leaves users global; allow_global_users=false refuses global users on the
-// pre-authenticated step-up. Together, login succeeds and the PIN step-up then fails.
-func TestMultiTenantConfig_RefusesKeepUsersGlobalWithoutGlobalUsers(t *testing.T) {
-	cfg := DefaultConfig()
-	cfg.MultiTenant.Enabled = true
-	cfg.MultiTenant.KeepUsersGlobal = true
-	cfg.MultiTenant.AllowGlobalUsers = false
+// archon#5612 §6.2 #10: a config file that still sets keep_users_global loads (koanf ignores
+// keys that no struct field names), MultiTenant has no such field, and Validate returns nil.
+func TestLoad_IgnoresRemovedKeepUsersGlobalOption(t *testing.T) {
+	_, hasField := reflect.TypeOf(MultiTenant{}).FieldByName("KeepUsersGlobal")
+	assert.False(t, hasField, "MultiTenant must not carry KeepUsersGlobal")
 
-	err := cfg.Validate()
+	base, err := os.ReadFile("./minimal-config.yaml")
+	require.NoError(t, err)
+	yamlWithRemovedKey := string(base) + "\nmulti_tenant:\n  enabled: true\n  allow_global_users: false\n  keep_users_global: true\n"
 
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "keep_users_global requires allow_global_users")
-}
+	cfgPath := filepath.Join(t.TempDir(), "hanko.yaml")
+	require.NoError(t, os.WriteFile(cfgPath, []byte(yamlWithRemovedKey), 0o600))
 
-func TestMultiTenantConfig_AcceptsKeepUsersGlobalWithGlobalUsers(t *testing.T) {
-	cfg := DefaultConfig()
-	cfg.MultiTenant.Enabled = true
-	cfg.MultiTenant.KeepUsersGlobal = true
-	cfg.MultiTenant.AllowGlobalUsers = true
-
+	cfg, err := Load(&cfgPath)
+	require.NoError(t, err)
 	require.NoError(t, cfg.Validate())
+	assert.True(t, cfg.MultiTenant.Enabled)
+	assert.False(t, cfg.MultiTenant.AllowGlobalUsers)
 }
 
-func TestLoad_RefusesKeepUsersGlobalWithoutGlobalUsers(t *testing.T) {
-	t.Setenv("MULTI_TENANT_ENABLED", "true")
-	t.Setenv("MULTI_TENANT_KEEP_USERS_GLOBAL", "true")
-	t.Setenv("MULTI_TENANT_ALLOW_GLOBAL_USERS", "false")
-
-	configPath := "./minimal-config.yaml"
-	_, err := Load(&configPath)
-
-	require.Error(t, err, "the contradictory pair must be refused at config load")
-	assert.Contains(t, err.Error(), "keep_users_global requires allow_global_users")
-}
-
-func TestDefaultConfigKeepUsersGlobal(t *testing.T) {
-	cfg := DefaultConfig()
-	assert.False(t, cfg.MultiTenant.KeepUsersGlobal, "adoption stays on unless a deployment opts out")
-}
-
-func TestMultiTenantConfig_RefusesKeepUsersGlobalInSingleTenantMode(t *testing.T) {
-	cfg := DefaultConfig()
-	cfg.MultiTenant.KeepUsersGlobal = true
-	require.ErrorContains(t, cfg.Validate(), "requires multi_tenant.enabled")
-}
-
-func TestParseKeepUsersGlobalConfig(t *testing.T) {
-	t.Setenv("MULTI_TENANT_ENABLED", "true")
-	t.Setenv("MULTI_TENANT_ALLOW_GLOBAL_USERS", "true")
-	t.Setenv("MULTI_TENANT_KEEP_USERS_GLOBAL", "true")
-	require.NoError(t, os.Unsetenv("MULTI_TENANT_KEEP_USERS_GLOBAL"))
-	configPath := "./multi-tenant-keep-users-global-config.yaml"
-	cfg, err := Load(&configPath)
-	require.NoError(t, err)
-
-	assert.True(t, cfg.MultiTenant.KeepUsersGlobal)
-}
-
-func TestKeepUsersGlobalFromEnvironment(t *testing.T) {
-	t.Setenv("MULTI_TENANT_ENABLED", "true")
-	t.Setenv("MULTI_TENANT_ALLOW_GLOBAL_USERS", "true")
-	t.Setenv("MULTI_TENANT_KEEP_USERS_GLOBAL", "true")
-
-	configPath := "./minimal-config.yaml"
-	cfg, err := Load(&configPath)
-	require.NoError(t, err)
-
-	assert.True(t, cfg.MultiTenant.KeepUsersGlobal)
-}
-
-// The checked-in schema (json_schema/hanko.config.json, what editors and CI validate configs
-// against) must refuse keep_users_global without allow_global_users, as Validate does, and its
-// rule must be the one JSONSchemaExtend generates, so a regeneration cannot silently drop it.
-func TestMultiTenant_JSONSchemaRequiresGlobalUsersWhenKeepingUsersGlobal(t *testing.T) {
+func TestMultiTenant_JSONSchemaRefusesRemovedKeepUsersGlobal(t *testing.T) {
 	raw, err := os.ReadFile("../json_schema/hanko.config.json")
 	require.NoError(t, err)
 	var checkedIn struct {
@@ -97,33 +45,11 @@ func TestMultiTenant_JSONSchemaRequiresGlobalUsersWhenKeepingUsersGlobal(t *test
 	schema, err := gojsonschema.NewSchema(gojsonschema.NewBytesLoader(multiTenant))
 	require.NoError(t, err)
 
-	for name, tc := range map[string]struct {
-		doc   string
-		valid bool
-	}{
-		"keep without global users is refused":           {`{"keep_users_global": true, "allow_global_users": false}`, false},
-		"keep with global users is accepted":             {`{"keep_users_global": true, "allow_global_users": true, "enabled": true}`, true},
-		"no keep without global users is accepted":       {`{"keep_users_global": false, "allow_global_users": false}`, true},
-		"keep with the default global users is accepted": {`{"keep_users_global": true, "enabled": true}`, true},
-	} {
-		t.Run(name, func(t *testing.T) {
-			result, err := schema.Validate(gojsonschema.NewStringLoader(tc.doc))
-			require.NoError(t, err)
-			assert.Equal(t, tc.valid, result.Valid(), "%v", result.Errors())
-		})
-	}
+	res, err := schema.Validate(gojsonschema.NewStringLoader(`{"keep_users_global": true, "enabled": true}`))
+	require.NoError(t, err)
+	assert.False(t, res.Valid(), "additionalProperties: false must reject keep_users_global")
 
-	generated := &jsonschema.Schema{}
-	MultiTenant{}.JSONSchemaExtend(generated)
-	var checkedInRule struct {
-		If   json.RawMessage `json:"if"`
-		Then json.RawMessage `json:"then"`
-	}
-	require.NoError(t, json.Unmarshal(multiTenant, &checkedInRule))
-	generatedIf, err := json.Marshal(generated.If)
+	res, err = schema.Validate(gojsonschema.NewStringLoader(`{"enabled": true, "allow_global_users": false}`))
 	require.NoError(t, err)
-	generatedThen, err := json.Marshal(generated.Then)
-	require.NoError(t, err)
-	assert.JSONEq(t, string(generatedIf), string(checkedInRule.If), "the checked-in if must be the generated one")
-	assert.JSONEq(t, string(generatedThen), string(checkedInRule.Then), "the checked-in then must be the generated one")
+	assert.True(t, res.Valid())
 }

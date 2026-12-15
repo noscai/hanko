@@ -27,18 +27,11 @@ func scheduleCtx(t *testing.T, tenantID *uuid.UUID) *fakeScheduleCtx {
 	deps.Cfg.MFA.Enabled = true
 	deps.Cfg.MultiTenant.Enabled = true
 	deps.Cfg.MultiTenant.AllowGlobalUsers = true
-	deps.Cfg.MultiTenant.KeepUsersGlobal = true
 	deps.TenantID = tenantID
 	c := &fakeScheduleCtx{fakeIssueCookieCtx: newIssueCookieCtx(deps)}
 	require.NoError(t, c.Stash().Set(shared.StashPathUserID, uuid.Must(uuid.NewV4()).String()))
 	require.NoError(t, c.Stash().Set(shared.StashPathUserHasOTPSecret, true))
 	return c
-}
-
-func TestScheduleTrustDeviceState_TenantlessGlobalFlowDoesNotPrompt(t *testing.T) {
-	c := scheduleCtx(t, nil)
-	require.NoError(t, (ScheduleTrustDeviceState{}).Execute(c))
-	assert.Empty(t, c.scheduled, "IssueTrustDeviceCookie discards the answer for this flow, so it must not be asked")
 }
 
 func TestScheduleTrustDeviceState_TenantFlowStillPrompts(t *testing.T) {

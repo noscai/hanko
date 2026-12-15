@@ -22,13 +22,10 @@ import (
 // for them -- the client sets that header and may omit it entirely -- so it is only ever checked
 // as defense in depth.
 //
-// A global user (tenant_id IS NULL) has no row tenant to compare. Without keep_users_global they
-// are adopted into the claimed tenant on first use, and the check above binds them from then on.
-// Under keep_users_global they are never adopted, so they are bound only by the signed claim and,
-// when the header is sent, by claim == X-Tenant-ID: a token naming any tenant is accepted for them.
-// Which clinics such a user belongs to is decided by clinic-os, which signs the claim, and the
-// flow is then pinned to the claimed tenant (serviceTokenFlowTenant), so its device trust and the
-// session it issues are that clinic's.
+// A global user (tenant_id IS NULL) has no row tenant to compare. They are adopted into the
+// claimed tenant on first use, and the check above binds them from then on. The flow is pinned
+// to the claimed tenant (serviceTokenFlowTenant), so its device trust and the session it issues
+// are that clinic's.
 func validateTenantBoundary(
 	claims *ServiceTokenClaims,
 	user *models.User,
@@ -55,8 +52,7 @@ func validateTenantBoundary(
 	// A global user (tenant_id IS NULL) is legitimate under allow_global_users, which is what
 	// production configures. Rejecting them here would lock every legacy user out of login. The
 	// caller adopts them into the claimed tenant instead (see shouldAdoptGlobalUser, mirroring
-	// action_password_login.go), unless keep_users_global is on: then they stay global, and the
-	// claim == request-tenant check above is the only tenant check they get here.
+	// action_password_login.go).
 	if user.TenantID == nil {
 		if !cfg.AllowGlobalUsers {
 			return fmt.Errorf("user has no tenant and global users are disabled")
@@ -76,10 +72,6 @@ func validateTenantBoundary(
 //
 // Split from validateTenantBoundary so the boundary stays a pure decision: adoption writes to the
 // database and therefore belongs with the lookup.
-//
-// Under keep_users_global a global user is never adopted, the same rule as the password and
-// login-identifier flows (shouldAdoptUserToTenant): their identity serves every clinic they
-// belong to, and an adoption here would lock them out of the next clinic's step-up.
 func shouldAdoptGlobalUser(
 	user *models.User,
 	claimsTenantID string,
@@ -94,7 +86,7 @@ func shouldAdoptGlobalUser(
 		return false, uuid.Nil
 	}
 
-	return shouldAdoptUserToTenant(user.TenantID == nil, &tenant, cfg.KeepUsersGlobal), tenant
+	return shouldAdoptUserToTenant(user.TenantID == nil, &tenant), tenant
 }
 
 // serviceTokenFlowTenant returns the tenant a pre-authenticated flow runs under: the one the

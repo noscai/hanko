@@ -67,9 +67,6 @@ func (h CreateUser) createUser(c flowpilot.HookExecutionContext, id uuid.UUID, e
 	deps := h.GetDeps(c)
 
 	tenantID := deps.TenantID
-	if deps.Cfg.MultiTenant.KeepUsersGlobal {
-		tenantID = nil
-	}
 
 	now := time.Now().UTC()
 
