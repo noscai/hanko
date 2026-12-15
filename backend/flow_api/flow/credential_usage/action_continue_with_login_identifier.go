@@ -110,8 +110,7 @@ func (a ContinueWithLoginIdentifier) Execute(c flowpilot.ExecutionContext) error
 
 		// If we found an email, get the associated user
 		if emailModel != nil && emailModel.UserID != nil {
-			// If this is a global user and we have a tenant, adopt them (unless the
-			// deployment keeps users global for cross-tenant org switching).
+			// If this is a global user and we have a tenant, adopt them.
 			if shouldAdoptUserToTenant(isGlobalFallback, deps.TenantID) {
 				err = deps.Persister.GetUserPersisterWithConnection(deps.Tx).AdoptUserToTenant(*emailModel.UserID, *deps.TenantID)
 				if err != nil {
@@ -169,8 +168,7 @@ func (a ContinueWithLoginIdentifier) Execute(c flowpilot.ExecutionContext) error
 
 		// If we found a username, get the associated user
 		if usernameModel != nil {
-			// If this is a global user and we have a tenant, adopt them (unless the
-			// deployment keeps users global for cross-tenant org switching).
+			// If this is a global user and we have a tenant, adopt them.
 			if shouldAdoptUserToTenant(isGlobalFallback, deps.TenantID) {
 				err = deps.Persister.GetUserPersisterWithConnection(deps.Tx).AdoptUserToTenant(usernameModel.UserId, *deps.TenantID)
 				if err != nil {
