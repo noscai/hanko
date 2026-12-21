@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"io"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -51,6 +52,61 @@ func TestNewMailer(t *testing.T) {
 	}
 }
 
+type envelope struct {
+	from string
+	to   []string
+}
+
+func smtpRecordingMailer() (*mailer, *[]envelope) {
+	sent := []envelope{}
+	sender := gomail.SendFunc(func(from string, to []string, msg io.WriterTo) error {
+		sent = append(sent, envelope{from: from, to: to})
+		return nil
+	})
+	return &mailer{
+		send: func(message *gomail.Message) error {
+			return gomail.Send(sender, message)
+		},
+	}, &sent
+}
+
+func TestMailerSendSplitsACombinedHeaderValueSoGomailCanDeliverIt(t *testing.T) {
+	m, sent := smtpRecordingMailer()
+	message := gomail.NewMessage()
+	message.SetHeader("From", "noreply@clinicos.de")
+	message.SetHeader("To", "qa@test.nosc.ai")
+	message.SetHeader("Cc", "alice@example.com, bob@example.com")
+
+	err := m.Send(message)
+
+	assert.NoError(t, err)
+	assert.Len(t, *sent, 1)
+	assert.ElementsMatch(t, []string{"alice@example.com", "bob@example.com"}, (*sent)[0].to)
+}
+
+func TestMailerSendDropsATestAddressHiddenInAMalformedList(t *testing.T) {
+	m, sent := smtpRecordingMailer()
+	message := gomail.NewMessage()
+	message.SetHeader("From", "noreply@clinicos.de")
+	message.SetHeader("To", "qa@test.nosc.ai (QA), Broken <other@test.nosc.ai", "user@example.com")
+
+	err := m.Send(message)
+
+	assert.NoError(t, err)
+	assert.Len(t, *sent, 1)
+	assert.Equal(t, []string{"user@example.com"}, (*sent)[0].to)
+}
+
+func TestMailerSendDeliversNothingWhenAMalformedListHoldsOnlyTestAddresses(t *testing.T) {
+	m, sent := smtpRecordingMailer()
+	message := gomail.NewMessage()
+	message.SetHeader("From", "noreply@clinicos.de")
+	message.SetHeader("To", "qa@test.nosc.ai (QA), Broken <other@test.nosc.ai")
+
+	assert.NoError(t, m.Send(message))
+	assert.Empty(t, *sent)
+}
+
 func recordingMailer() (*mailer, *[]*gomail.Message) {
 	sent := []*gomail.Message{}
 	return &mailer{
@@ -85,7 +141,7 @@ func TestMailerSendDeliversToTheRemainingRecipients(t *testing.T) {
 
 	assert.NoError(t, err)
 	assert.Len(t, *sent, 1)
-	assert.Equal(t, []string{`"Praxis" <praxis@example.com>`}, message.GetHeader("To"))
+	assert.Equal(t, []string{"Praxis <praxis@example.com>"}, message.GetHeader("To"))
 	assert.Equal(t, []string{"<staff@nosc.ai>"}, message.GetHeader("Cc"))
 	assert.Equal(t, []string{"audit@example.org"}, message.GetHeader("Bcc"))
 }

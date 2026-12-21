@@ -48,7 +48,9 @@ func (m *mailer) Send(message *gomail.Message) error {
 }
 
 // StripTestRecipients rewrites the recipient headers of message without the
-// test addresses and reports whether any recipient remains.
+// test addresses and reports whether any recipient remains. A header value
+// holding several addresses is split into one value per address, because
+// gomail parses every value as a single mailbox.
 func StripTestRecipients(message *gomail.Message) bool {
 	remaining := 0
 	for _, header := range recipientHeaders {
@@ -60,7 +62,7 @@ func StripTestRecipients(message *gomail.Message) bool {
 		for _, value := range values {
 			kept = append(kept, keepNonTestRecipients(value)...)
 		}
-		if len(kept) != countRecipients(values) {
+		if !sameValues(values, kept) {
 			message.SetHeader(header, kept...)
 		}
 		remaining += len(kept)
@@ -75,7 +77,13 @@ func isTestAddress(address string) bool {
 func keepNonTestRecipients(value string) []string {
 	addresses, err := netmail.ParseAddressList(value)
 	if err != nil {
-		return keepNonTestRaw(value)
+		return keepNonTestParts(value)
+	}
+	if len(addresses) == 1 {
+		if isTestAddress(addresses[0].Address) {
+			return nil
+		}
+		return []string{value}
 	}
 	kept := make([]string, 0, len(addresses))
 	for _, address := range addresses {
@@ -86,32 +94,38 @@ func keepNonTestRecipients(value string) []string {
 	return kept
 }
 
-func keepNonTestRaw(value string) []string {
+// keepNonTestParts handles a value net/mail cannot parse as a list. Each part
+// that parses on its own is judged by its address; a part that does not is
+// dropped whenever it mentions the test domain at all, so a malformed test
+// address can never be delivered.
+func keepNonTestParts(value string) []string {
 	kept := []string{}
 	for _, part := range strings.Split(value, ",") {
 		trimmed := strings.TrimSpace(part)
 		if trimmed == "" {
 			continue
 		}
-		if !isTestAddress(strings.TrimRight(trimmed, "> ")) {
+		if address, err := netmail.ParseAddress(trimmed); err == nil {
+			if !isTestAddress(address.Address) {
+				kept = append(kept, address.String())
+			}
+			continue
+		}
+		if !strings.Contains(strings.ToLower(trimmed), TestRecipientDomain) {
 			kept = append(kept, trimmed)
 		}
 	}
 	return kept
 }
 
-func countRecipients(values []string) int {
-	count := 0
-	for _, value := range values {
-		if addresses, err := netmail.ParseAddressList(value); err == nil {
-			count += len(addresses)
-			continue
-		}
-		for _, part := range strings.Split(value, ",") {
-			if strings.TrimSpace(part) != "" {
-				count++
-			}
+func sameValues(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
 		}
 	}
-	return count
+	return true
 }
